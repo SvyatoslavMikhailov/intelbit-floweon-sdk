@@ -44,7 +44,7 @@ class EchoNotifier:
 
 
 class HealthConnector(EchoConnector):
-    """health_check по конфигу: `health` = bool | dict (поля PluginHealth) | "raise"."""
+    """health_check по конфигу: `health` = bool | dict (поля PluginHealth) | "raise" | "hang"."""
 
     async def health_check(self) -> Any:
         from floweon_sdk.connector import PluginHealth

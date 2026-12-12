@@ -117,7 +117,11 @@ class PluginEntrypoint:
             return PluginHealth(healthy=True).to_dict()
         # `_timeout_sec` — бюджет проверки от ядра: зависшая проверка не держит слот
         # быстрой полосы (там же приём вебхуков) после того, как ядро перестало ждать.
-        timeout = float(payload.get("_timeout_sec") or 0) or None
+        try:
+            budget = float(payload.get("_timeout_sec") or 0)
+        except (TypeError, ValueError):
+            budget = 0.0  # кривой бюджет — без ограничения, но не ошибка IPC
+        timeout = budget if budget > 0 else None
         try:
             result: PluginHealth | bool = await asyncio.wait_for(check(), timeout)
         except TimeoutError:

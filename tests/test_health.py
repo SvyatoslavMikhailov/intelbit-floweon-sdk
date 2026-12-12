@@ -84,3 +84,7 @@ class TestEntrypointHealth:
         result = _health({"healthy": True, "reasons": ["not a dict"]})
         assert result["level"] == "warning"
         assert result["reasons"][0]["code"] == "health_check_invalid"
+
+    @pytest.mark.parametrize("budget", ["10s", None, -1, [1]])
+    def test_bad_timeout_budget_is_ignored(self, budget: Any) -> None:
+        assert _health(True, {"_timeout_sec": budget})["level"] == "ok"
