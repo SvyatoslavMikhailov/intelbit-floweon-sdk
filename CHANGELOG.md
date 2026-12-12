@@ -15,7 +15,9 @@
 - `PluginEntrypoint.health` отдаёт полное представление `PluginHealth`. Исключение в
   `health_check` возвращается данными (`level=warning`, причина `health_check_failed`),
   а не ошибкой IPC: опрос здоровья больше не открывает circuit breaker. Коннектор,
-  возвращающий `bool`, поддержан.
+  возвращающий `bool`, поддержан; плагин без `health_check` — `ok`. `_timeout_sec` в payload
+  ограничивает проверку (превышение — `warning`, `health_check_timeout`): зависшая проверка
+  не держит слот быстрой полосы.
 - `PluginRunner.call`: отменённое вызывающим ожидание (свой, более короткий таймаут)
   освобождает запрос — `in_flight` не растёт.
 

@@ -11,9 +11,9 @@ from floweon_sdk.entrypoint import PluginEntrypoint
 TARGET = "floweon_sdk._test_connector:HealthConnector"
 
 
-def _health(spec: Any) -> dict[str, Any]:
+def _health(spec: Any, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     entry = PluginEntrypoint(TARGET, {"health": spec})
-    return asyncio.run(entry.health({}))
+    return asyncio.run(entry.health(payload or {}))
 
 
 class TestPluginHealth:
@@ -69,3 +69,12 @@ class TestEntrypointHealth:
         assert result["healthy"] is True
         assert result["level"] == "warning"
         assert result["reasons"] == [{"code": "health_check_failed", "message": "ConnectionError"}]
+
+    def test_hanging_check_bounded_by_payload_timeout(self) -> None:
+        result = _health("hang", {"_timeout_sec": 0.1})
+        assert result["level"] == "warning"
+        assert result["reasons"][0]["code"] == "health_check_timeout"
+
+    def test_plugin_without_health_check_is_ok(self) -> None:
+        entry = PluginEntrypoint("floweon_sdk._test_connector:EchoNotifier", {})
+        assert asyncio.run(entry.health({}))["level"] == "ok"

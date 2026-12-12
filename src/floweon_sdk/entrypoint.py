@@ -12,6 +12,7 @@ PluginRunner — сбой для circuit breaker, и пять мусорных P
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import importlib
 import inspect
@@ -110,8 +111,21 @@ class PluginEntrypoint:
     async def health(self, payload: dict[str, Any]) -> dict[str, Any]:
         # Сбой проверки — ответ данными, а не ошибка IPC: иначе опрос здоровья
         # открывал бы circuit breaker и выключал рабочие вызовы плагина.
+        check = getattr(self._connector, "health_check", None)
+        if check is None:
+            # Плагин без health_check (например, нотификатор) — проверять нечего.
+            return PluginHealth(healthy=True).to_dict()
+        # `_timeout_sec` — бюджет проверки от ядра: зависшая проверка не держит слот
+        # быстрой полосы (там же приём вебхуков) после того, как ядро перестало ждать.
+        timeout = float(payload.get("_timeout_sec") or 0) or None
         try:
-            result: PluginHealth | bool = await self._connector.health_check()
+            result: PluginHealth | bool = await asyncio.wait_for(check(), timeout)
+        except TimeoutError:
+            return PluginHealth(
+                healthy=True,
+                level="warning",
+                reasons=[{"code": "health_check_timeout", "message": f"дольше {timeout} с"}],
+            ).to_dict()
         except Exception as exc:
             return PluginHealth(
                 healthy=True,

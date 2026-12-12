@@ -52,6 +52,10 @@ class HealthConnector(EchoConnector):
         spec = self.config.get("health")
         if spec == "raise":
             raise ConnectionError("system unreachable")
+        if spec == "hang":
+            import asyncio
+
+            await asyncio.sleep(60)
         if isinstance(spec, bool):
             return spec
         return PluginHealth(**(spec or {"healthy": True}))
