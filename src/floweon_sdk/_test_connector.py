@@ -44,7 +44,8 @@ class EchoNotifier:
 
 
 class HealthConnector(EchoConnector):
-    """health_check по конфигу: `health` = bool | dict (поля PluginHealth) | "raise" | "hang"."""
+    """health_check по конфигу: `health` = bool | dict (поля PluginHealth) | "raise" | "hang"
+    | "inner_timeout" (свой TimeoutError) | "duck" (объект с healthy/message) | "junk"."""
 
     async def health_check(self) -> Any:
         from floweon_sdk.connector import PluginHealth
@@ -56,6 +57,14 @@ class HealthConnector(EchoConnector):
             import asyncio
 
             await asyncio.sleep(60)
+        if spec == "inner_timeout":
+            raise TimeoutError
+        if spec == "duck":
+            from types import SimpleNamespace
+
+            return SimpleNamespace(healthy=False, message="api off")
+        if spec == "junk":
+            return "junk"
         if isinstance(spec, bool):
             return spec
         return PluginHealth(**(spec or {"healthy": True}))

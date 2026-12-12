@@ -122,13 +122,22 @@ class PluginEntrypoint:
         except (TypeError, ValueError):
             budget = 0.0  # кривой бюджет — без ограничения, но не ошибка IPC
         timeout = budget if budget > 0 else None
+        scope = asyncio.timeout(timeout)
         try:
-            result: PluginHealth | bool = await asyncio.wait_for(check(), timeout)
-        except TimeoutError:
+            async with scope:
+                result: Any = await check()
+        except TimeoutError as exc:
+            if scope.expired():
+                return PluginHealth(
+                    healthy=True,
+                    level="warning",
+                    reasons=[{"code": "health_check_timeout", "message": f"дольше {timeout} с"}],
+                ).to_dict()
+            # Собственный таймаут проверки (недоступная система) — не наш бюджет.
             return PluginHealth(
                 healthy=True,
                 level="warning",
-                reasons=[{"code": "health_check_timeout", "message": f"дольше {timeout} с"}],
+                reasons=[{"code": "health_check_failed", "message": type(exc).__name__}],
             ).to_dict()
         except Exception as exc:
             return PluginHealth(
@@ -140,7 +149,13 @@ class PluginEntrypoint:
             if isinstance(result, bool):
                 # Коннекторы, возвращающие bool вместо PluginHealth.
                 result = PluginHealth(healthy=result)
-            return result.to_dict()
+            elif not isinstance(result, PluginHealth) and hasattr(result, "healthy"):
+                # Объект «как PluginHealth» (healthy/message) — запрет не теряется.
+                result = PluginHealth(
+                    healthy=bool(result.healthy), message=str(getattr(result, "message", ""))
+                )
+            data: dict[str, Any] = result.to_dict()
+            return data
         except Exception as exc:
             # Ответ не PluginHealth/bool или кривые reasons/capabilities — тоже данными.
             return PluginHealth(

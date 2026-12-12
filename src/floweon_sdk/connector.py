@@ -37,33 +37,61 @@ class PluginHealth:
         reasons: list[dict[str, str]] | None = None,
         capabilities: dict[str, dict[str, Any]] | None = None,
     ) -> None:
-        if level is None:
-            level = "ok" if healthy else "blocked"
-        if level not in HEALTH_LEVELS:
-            raise ValueError(f"level must be one of {HEALTH_LEVELS}, got {level!r}")
-        healthy = level != "blocked"
-        self.healthy = healthy
+        self.level = ("ok" if healthy else "blocked") if level is None else level
         self.message = message
-        self.level = level
         self.reasons = list(reasons or [])
         self.capabilities = dict(capabilities or {})
 
+    @property
+    def level(self) -> str:
+        return self._level
+
+    @level.setter
+    def level(self, value: str) -> None:
+        if value not in HEALTH_LEVELS:
+            raise ValueError(f"level must be one of {HEALTH_LEVELS}, got {value!r}")
+        self._level = value
+
+    @property
+    def healthy(self) -> bool:
+        """Производное от `level`: пара не расходится и после изменения атрибутов."""
+        return self._level != "blocked"
+
+    @healthy.setter
+    def healthy(self, value: bool) -> None:
+        # Стиль 0.3.x: `h = PluginHealth(True); h.healthy = False` — запрет не теряется.
+        if not value:
+            self._level = "blocked"
+        elif self._level == "blocked":
+            self._level = "ok"
+
     def to_dict(self) -> dict[str, Any]:
-        """JSON-представление для IPC (ответ метода `health` точки входа)."""
+        """JSON-представление для IPC (ответ метода `health` точки входа).
+
+        Причина строкой — это её код; элементы другого вида отбрасываются: кривые
+        `reasons`/`capabilities` не должны стоить вердикта.
+        """
+        reasons = []
+        for r in self.reasons:
+            if isinstance(r, str):
+                reasons.append({"code": r, "message": ""})
+            elif isinstance(r, dict):
+                reasons.append(
+                    {"code": str(r.get("code", "")), "message": str(r.get("message", ""))}
+                )
         return {
-            "healthy": bool(self.healthy),
+            "healthy": self.healthy,
             "message": str(self.message),
             "level": self.level,
-            "reasons": [
-                {"code": str(r.get("code", "")), "message": str(r.get("message", ""))}
-                for r in self.reasons
-            ],
+            "reasons": reasons,
             "capabilities": {
                 str(name): {
-                    "available": bool(cap.get("available")),
+                    # Только настоящий True: строка "false" — не «доступно».
+                    "available": cap.get("available") is True,
                     "reason": str(cap.get("reason", "")),
                 }
                 for name, cap in self.capabilities.items()
+                if isinstance(cap, dict)
             },
         }
 

@@ -17,6 +17,17 @@ def _health(spec: Any, payload: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 class TestPluginHealth:
+    def test_mutating_healthy_keeps_pair_consistent(self) -> None:
+        h = PluginHealth(True)
+        h.healthy = False
+        assert h.to_dict()["level"] == "blocked"
+        h.healthy = True
+        assert (h.level, h.healthy) == ("ok", True)
+
+    def test_string_false_is_not_available(self) -> None:
+        h = PluginHealth(True, capabilities={"order.write": {"available": "false"}})
+        assert h.to_dict()["capabilities"]["order.write"]["available"] is False
+
     def test_legacy_defaults(self) -> None:
         assert PluginHealth(True).level == "ok"
         assert PluginHealth(False, "down").level == "blocked"
@@ -81,9 +92,23 @@ class TestEntrypointHealth:
         assert asyncio.run(entry.health({}))["level"] == "ok"
 
     def test_invalid_result_is_data_not_error(self) -> None:
-        result = _health({"healthy": True, "reasons": ["not a dict"]})
+        result = _health("junk")
         assert result["level"] == "warning"
         assert result["reasons"][0]["code"] == "health_check_invalid"
+
+    def test_string_reasons_keep_verdict(self) -> None:
+        result = _health({"healthy": False, "reasons": ["infobase_moved", 42]})
+        assert result["level"] == "blocked"
+        assert result["reasons"] == [{"code": "infobase_moved", "message": ""}]
+
+    def test_duck_typed_result_keeps_block(self) -> None:
+        result = _health("duck")
+        assert result["level"] == "blocked"
+        assert result["message"] == "api off"
+
+    def test_own_timeout_is_failure_not_budget(self) -> None:
+        result = _health("inner_timeout", {"_timeout_sec": 5})
+        assert result["reasons"] == [{"code": "health_check_failed", "message": "TimeoutError"}]
 
     @pytest.mark.parametrize("budget", ["10s", None, -1, [1]])
     def test_bad_timeout_budget_is_ignored(self, budget: Any) -> None:
