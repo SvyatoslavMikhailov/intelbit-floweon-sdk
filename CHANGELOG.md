@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.0] — 2026-12-12
+
+### Добавлено
+
+- `PluginHealth`: необязательные `level` (`ok` | `warning` | `blocked`), `reasons`
+  (`[{code, message}]`) и `capabilities` (`{name: {available, reason}}`), метод `to_dict()`.
+  `PluginHealth(healthy, message)` работает как раньше: `level` выводится из `healthy`.
+  Ядро не запускает workflow пресета, пока его коннектор отвечает `blocked`;
+  `warning` и недоступные возможности показываются в статусе и сводке.
+
+### Изменено
+
+- `PluginEntrypoint.health` отдаёт полное представление `PluginHealth`. Исключение в
+  `health_check` возвращается данными (`level=warning`, причина `health_check_failed`),
+  а не ошибкой IPC: опрос здоровья больше не открывает circuit breaker. Коннектор,
+  возвращающий `bool`, поддержан.
+- `PluginRunner.call`: отменённое вызывающим ожидание (свой, более короткий таймаут)
+  освобождает запрос — `in_flight` не растёт.
+
 ## [0.3.1] — 2026-10-02
 
 ### Добавлено

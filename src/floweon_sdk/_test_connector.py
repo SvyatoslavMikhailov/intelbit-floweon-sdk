@@ -41,3 +41,17 @@ class EchoNotifier:
 
     async def find(self, dedup_key: str) -> dict[str, Any]:
         return {"external_id": "7" if dedup_key == "known" else None}
+
+
+class HealthConnector(EchoConnector):
+    """health_check по конфигу: `health` = bool | dict (поля PluginHealth) | "raise"."""
+
+    async def health_check(self) -> Any:
+        from floweon_sdk.connector import PluginHealth
+
+        spec = self.config.get("health")
+        if spec == "raise":
+            raise ConnectionError("system unreachable")
+        if isinstance(spec, bool):
+            return spec
+        return PluginHealth(**(spec or {"healthy": True}))

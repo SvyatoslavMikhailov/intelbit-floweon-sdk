@@ -108,8 +108,20 @@ class PluginEntrypoint:
         return {"stopped": True}
 
     async def health(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result: PluginHealth = await self._connector.health_check()
-        return {"healthy": bool(result.healthy), "message": str(result.message)}
+        # Сбой проверки — ответ данными, а не ошибка IPC: иначе опрос здоровья
+        # открывал бы circuit breaker и выключал рабочие вызовы плагина.
+        try:
+            result: PluginHealth | bool = await self._connector.health_check()
+        except Exception as exc:
+            return PluginHealth(
+                healthy=True,
+                level="warning",
+                reasons=[{"code": "health_check_failed", "message": type(exc).__name__}],
+            ).to_dict()
+        if isinstance(result, bool):
+            # Коннекторы, возвращающие bool вместо PluginHealth.
+            result = PluginHealth(healthy=result)
+        return result.to_dict()
 
     async def read(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:

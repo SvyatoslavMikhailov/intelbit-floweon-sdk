@@ -1,4 +1,4 @@
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 from floweon_sdk.connector import ConnectorPlugin
 from floweon_sdk.entrypoint import PluginEntrypoint
