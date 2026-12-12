@@ -1,5 +1,6 @@
 """Тесты PluginRunner и CircuitBreaker."""
 
+import asyncio
 import time
 from unittest.mock import MagicMock
 
@@ -145,6 +146,20 @@ class TestPluginRunnerIntegration:
         with pytest.raises(PluginTimeoutError):
             await runner.call("slow", {})
         assert runner._process is None
+
+    async def test_cancelled_call_is_forgotten(self) -> None:
+        """Вызывающий отменил ожидание своим таймаутом: in_flight не растёт, breaker цел."""
+        runner = PluginRunner(config=PluginRunnerConfig(timeout_sec=30))
+        runner.start("floweon_sdk._test_echo.SlowPlugin")
+        try:
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(runner.call("slow", {}), timeout=0.5)
+            h = runner.health()
+            assert h["in_flight"] == 0
+            assert h["failures_count"] == 0
+            assert h["alive"] is True
+        finally:
+            await runner.stop()
 
     async def test_health_after_start(self) -> None:
         runner = PluginRunner()

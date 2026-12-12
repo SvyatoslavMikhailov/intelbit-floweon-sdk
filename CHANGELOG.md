@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.4.0] — 2026-12-12
+
+### Добавлено
+
+- `PluginHealth`: необязательные `level` (`ok` | `warning` | `blocked`), `reasons`
+  (`[{code, message}]`) и `capabilities` (`{name: {available, reason}}`), метод `to_dict()`.
+  `PluginHealth(healthy, message)` работает как раньше: `level` выводится из `healthy`.
+  `healthy` — производное от `level`: `h.healthy = False` после конструктора даёт `blocked`.
+  Причина строкой — её код; элементы `reasons`/`capabilities` другого вида отбрасываются,
+  вердикт сохраняется; `available` — только настоящий `True` (строка `"false"` — недоступно).
+  Ядро не запускает workflow пресета, пока его коннектор отвечает `blocked`;
+  `warning` и недоступные возможности показываются в статусе и сводке.
+
+### Изменено
+
+- `PluginEntrypoint.health` отдаёт полное представление `PluginHealth`. Исключение в
+  `health_check` возвращается данными (`level=warning`, причина `health_check_failed`),
+  а не ошибкой IPC: опрос здоровья больше не открывает circuit breaker. Коннектор,
+  возвращающий `bool` или объект с `healthy`/`message`, поддержан; плагин без `health_check` — `ok`;
+  ответ другого типа — `warning`, `health_check_invalid`. Заданный `level` главнее `healthy`.
+  Некорректный `_timeout_sec` — проверка без ограничения, а не ошибка IPC. `_timeout_sec` в payload
+  ограничивает проверку (превышение — `warning`, `health_check_timeout`): зависшая проверка
+  не держит слот быстрой полосы. Собственный `TimeoutError` проверки — `health_check_failed`.
+- `PluginRunner.call`: отменённое вызывающим ожидание (свой, более короткий таймаут)
+  освобождает запрос — `in_flight` не растёт.
+
 ## [0.3.1] — 2026-10-02
 
 ### Добавлено

@@ -391,6 +391,11 @@ class PluginRunner:
 
         try:
             message = await asyncio.wait_for(future, timeout=self._config.timeout_sec)
+        except asyncio.CancelledError:
+            # Вызывающий отменил ожидание (свой, более короткий таймаут) — запрос
+            # забываем, иначе он навсегда остаётся в in_flight.
+            generation.forget(request_id)
+            raise
         except TimeoutError:
             generation.forget(request_id)
             # Зависший вызов держит слот — процесс перезапускается; остальным

@@ -9,10 +9,91 @@ class PluginContext:
         self.config = config
 
 
+HEALTH_LEVELS = ("ok", "warning", "blocked")
+
+
 class PluginHealth:
-    def __init__(self, healthy: bool, message: str = "") -> None:
-        self.healthy = healthy
+    """Здоровье плагина для ядра (`/readyz`, `floweon status`, сводка).
+
+    `healthy` и `message` — прежний контракт. Необязательные поля (0.4.0):
+
+    - `level`: `ok` | `warning` | `blocked`. По умолчанию выводится из `healthy`
+      (`True` → `ok`, `False` → `blocked`); заданный `level` главнее `healthy`
+      (`healthy` выводится из него — запрет не теряется из-за несогласованной пары).
+      `warning` — работать можно, но человеку
+      нужно знать (например, версия внешней системы новее проверенной). `blocked` —
+      ядро не запускает workflow пресета, пока состояние не изменится.
+    - `reasons`: причины — `[{"code": str, "message": str}]`.
+    - `capabilities`: возможности внешней системы — `{name: {"available": bool,
+      "reason": str}}`; недоступная возможность показывается отдельной строкой.
+    """
+
+    def __init__(
+        self,
+        healthy: bool,
+        message: str = "",
+        *,
+        level: str | None = None,
+        reasons: list[dict[str, str]] | None = None,
+        capabilities: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        self.level = ("ok" if healthy else "blocked") if level is None else level
         self.message = message
+        self.reasons = list(reasons or [])
+        self.capabilities = dict(capabilities or {})
+
+    @property
+    def level(self) -> str:
+        return self._level
+
+    @level.setter
+    def level(self, value: str) -> None:
+        if value not in HEALTH_LEVELS:
+            raise ValueError(f"level must be one of {HEALTH_LEVELS}, got {value!r}")
+        self._level = value
+
+    @property
+    def healthy(self) -> bool:
+        """Производное от `level`: пара не расходится и после изменения атрибутов."""
+        return self._level != "blocked"
+
+    @healthy.setter
+    def healthy(self, value: bool) -> None:
+        # Стиль 0.3.x: `h = PluginHealth(True); h.healthy = False` — запрет не теряется.
+        if not value:
+            self._level = "blocked"
+        elif self._level == "blocked":
+            self._level = "ok"
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-представление для IPC (ответ метода `health` точки входа).
+
+        Причина строкой — это её код; элементы другого вида отбрасываются: кривые
+        `reasons`/`capabilities` не должны стоить вердикта.
+        """
+        reasons = []
+        for r in self.reasons:
+            if isinstance(r, str):
+                reasons.append({"code": r, "message": ""})
+            elif isinstance(r, dict):
+                reasons.append(
+                    {"code": str(r.get("code", "")), "message": str(r.get("message", ""))}
+                )
+        return {
+            "healthy": self.healthy,
+            "message": str(self.message),
+            "level": self.level,
+            "reasons": reasons,
+            "capabilities": {
+                str(name): {
+                    # Только настоящий True: строка "false" — не «доступно».
+                    "available": cap.get("available") is True,
+                    "reason": str(cap.get("reason", "")),
+                }
+                for name, cap in self.capabilities.items()
+                if isinstance(cap, dict)
+            },
+        }
 
 
 class BasePlugin(ABC):

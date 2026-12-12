@@ -12,6 +12,7 @@ PluginRunner — сбой для circuit breaker, и пять мусорных P
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import importlib
 import inspect
@@ -108,8 +109,60 @@ class PluginEntrypoint:
         return {"stopped": True}
 
     async def health(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result: PluginHealth = await self._connector.health_check()
-        return {"healthy": bool(result.healthy), "message": str(result.message)}
+        # Сбой проверки — ответ данными, а не ошибка IPC: иначе опрос здоровья
+        # открывал бы circuit breaker и выключал рабочие вызовы плагина.
+        check = getattr(self._connector, "health_check", None)
+        if check is None:
+            # Плагин без health_check (например, нотификатор) — проверять нечего.
+            return PluginHealth(healthy=True).to_dict()
+        # `_timeout_sec` — бюджет проверки от ядра: зависшая проверка не держит слот
+        # быстрой полосы (там же приём вебхуков) после того, как ядро перестало ждать.
+        try:
+            budget = float(payload.get("_timeout_sec") or 0)
+        except (TypeError, ValueError):
+            budget = 0.0  # кривой бюджет — без ограничения, но не ошибка IPC
+        timeout = budget if budget > 0 else None
+        scope = asyncio.timeout(timeout)
+        try:
+            async with scope:
+                result: Any = await check()
+        except TimeoutError as exc:
+            if scope.expired():
+                return PluginHealth(
+                    healthy=True,
+                    level="warning",
+                    reasons=[{"code": "health_check_timeout", "message": f"дольше {timeout} с"}],
+                ).to_dict()
+            # Собственный таймаут проверки (недоступная система) — не наш бюджет.
+            return PluginHealth(
+                healthy=True,
+                level="warning",
+                reasons=[{"code": "health_check_failed", "message": type(exc).__name__}],
+            ).to_dict()
+        except Exception as exc:
+            return PluginHealth(
+                healthy=True,
+                level="warning",
+                reasons=[{"code": "health_check_failed", "message": type(exc).__name__}],
+            ).to_dict()
+        try:
+            if isinstance(result, bool):
+                # Коннекторы, возвращающие bool вместо PluginHealth.
+                result = PluginHealth(healthy=result)
+            elif not isinstance(result, PluginHealth) and hasattr(result, "healthy"):
+                # Объект «как PluginHealth» (healthy/message) — запрет не теряется.
+                result = PluginHealth(
+                    healthy=bool(result.healthy), message=str(getattr(result, "message", ""))
+                )
+            data: dict[str, Any] = result.to_dict()
+            return data
+        except Exception as exc:
+            # Ответ не PluginHealth/bool или кривые reasons/capabilities — тоже данными.
+            return PluginHealth(
+                healthy=True,
+                level="warning",
+                reasons=[{"code": "health_check_invalid", "message": type(exc).__name__}],
+            ).to_dict()
 
     async def read(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:
