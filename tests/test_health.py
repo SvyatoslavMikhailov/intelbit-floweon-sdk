@@ -26,9 +26,10 @@ class TestPluginHealth:
         assert h.to_dict()["reasons"] == [{"code": "untested", "message": "m"}]
 
     @pytest.mark.parametrize(("healthy", "level"), [(True, "blocked"), (False, "ok")])
-    def test_contradiction_rejected(self, healthy: bool, level: str) -> None:
-        with pytest.raises(ValueError, match="contradicts"):
-            PluginHealth(healthy, level=level)
+    def test_level_wins_over_healthy(self, healthy: bool, level: str) -> None:
+        h = PluginHealth(healthy, level=level)
+        assert h.level == level
+        assert h.healthy is (level != "blocked")
 
     def test_unknown_level_rejected(self) -> None:
         with pytest.raises(ValueError, match="level must be"):
@@ -78,3 +79,8 @@ class TestEntrypointHealth:
     def test_plugin_without_health_check_is_ok(self) -> None:
         entry = PluginEntrypoint("floweon_sdk._test_connector:EchoNotifier", {})
         assert asyncio.run(entry.health({}))["level"] == "ok"
+
+    def test_invalid_result_is_data_not_error(self) -> None:
+        result = _health({"healthy": True, "reasons": ["not a dict"]})
+        assert result["level"] == "warning"
+        assert result["reasons"][0]["code"] == "health_check_invalid"

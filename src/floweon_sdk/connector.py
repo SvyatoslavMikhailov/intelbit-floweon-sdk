@@ -18,7 +18,9 @@ class PluginHealth:
     `healthy` и `message` — прежний контракт. Необязательные поля (0.4.0):
 
     - `level`: `ok` | `warning` | `blocked`. По умолчанию выводится из `healthy`
-      (`True` → `ok`, `False` → `blocked`). `warning` — работать можно, но человеку
+      (`True` → `ok`, `False` → `blocked`); заданный `level` главнее `healthy`
+      (`healthy` выводится из него — запрет не теряется из-за несогласованной пары).
+      `warning` — работать можно, но человеку
       нужно знать (например, версия внешней системы новее проверенной). `blocked` —
       ядро не запускает workflow пресета, пока состояние не изменится.
     - `reasons`: причины — `[{"code": str, "message": str}]`.
@@ -39,8 +41,7 @@ class PluginHealth:
             level = "ok" if healthy else "blocked"
         if level not in HEALTH_LEVELS:
             raise ValueError(f"level must be one of {HEALTH_LEVELS}, got {level!r}")
-        if (level == "blocked") == healthy:
-            raise ValueError(f"healthy={healthy} contradicts level={level!r}")
+        healthy = level != "blocked"
         self.healthy = healthy
         self.message = message
         self.level = level

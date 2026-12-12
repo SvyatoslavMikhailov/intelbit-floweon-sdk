@@ -132,10 +132,18 @@ class PluginEntrypoint:
                 level="warning",
                 reasons=[{"code": "health_check_failed", "message": type(exc).__name__}],
             ).to_dict()
-        if isinstance(result, bool):
-            # Коннекторы, возвращающие bool вместо PluginHealth.
-            result = PluginHealth(healthy=result)
-        return result.to_dict()
+        try:
+            if isinstance(result, bool):
+                # Коннекторы, возвращающие bool вместо PluginHealth.
+                result = PluginHealth(healthy=result)
+            return result.to_dict()
+        except Exception as exc:
+            # Ответ не PluginHealth/bool или кривые reasons/capabilities — тоже данными.
+            return PluginHealth(
+                healthy=True,
+                level="warning",
+                reasons=[{"code": "health_check_invalid", "message": type(exc).__name__}],
+            ).to_dict()
 
     async def read(self, payload: dict[str, Any]) -> dict[str, Any]:
         try:
